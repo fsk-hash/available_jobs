@@ -1,0 +1,693 @@
+<!DOCTYPE html>
+<html lang="ur" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>E-Services Live DB Monitor</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-database-compat.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@400;600;700&family=Inter:wght@400;500;600;700;800&display=swap');
+    body {
+      font-family: 'Inter', 'Noto Nastaliq Urdu', sans-serif;
+      background-color: #f1f5f9;
+      padding-bottom: 84px;
+    }
+    .ltr { direction: ltr; unicode-bidi: isolate; }
+    .pulse-dot {
+      width: 9px; height: 9px; border-radius: 9999px;
+      background: #10b981; box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
+      animation: pulse 1.8s infinite;
+    }
+    @keyframes pulse {
+      0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
+      70% { box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+    }
+    .flash-update {
+      animation: flashBg 1.4s ease;
+    }
+    @keyframes flashBg {
+      0% { background-color: #fef08a; }
+      100% { background-color: transparent; }
+    }
+  </style>
+</head>
+<body class="text-slate-800 antialiased">
+
+  <!-- Top Mobile Header -->
+  <header class="sticky top-0 z-30 bg-slate-900 text-white px-4 py-3 shadow-md">
+    <div class="flex items-center justify-between gap-2">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="pulse-dot"></span>
+          <h1 class="text-base font-extrabold tracking-wide">E-Services Live Monitor</h1>
+        </div>
+        <p id="connStatus" class="text-[11px] text-emerald-300 mt-0.5">لائیو کنکشن جوڑا جا رہا ہے...</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="soundToggleBtn" onclick="toggleSound()" title="ساؤنڈ آن/آف"
+          class="bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-xs font-bold px-2.5 py-1.5 rounded-xl">
+          🔔 ساؤنڈ آن
+        </button>
+        <div class="text-left ltr">
+          <div class="text-[10px] text-slate-400">e-services-1801a</div>
+          <div id="lastSyncTime" class="text-[11px] font-semibold text-slate-200">--:--:--</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live Change Notification Banner -->
+    <div id="changeBanner" class="hidden mt-2.5 bg-amber-400/20 border border-amber-400/60 text-amber-100 rounded-xl px-3 py-2 text-xs flex items-center justify-between gap-2">
+      <span id="changeText" class="font-bold truncate">🔔 سٹرکچر میں تبدیلی آئی ہے</span>
+      <button onclick="dismissBanner()" class="text-[11px] bg-amber-400 text-slate-900 font-bold px-2.5 py-0.5 rounded-lg shrink-0">ٹھیک</button>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="px-3.5 pt-3.5 space-y-4 max-w-xl mx-auto">
+
+    <!-- Quick Counters -->
+    <div class="grid grid-cols-4 gap-2 text-center">
+      <div class="bg-white rounded-2xl p-2.5 shadow-sm border border-slate-100">
+        <div id="cntUsers" class="text-lg font-extrabold text-blue-600 ltr">0</div>
+        <div class="text-[11px] text-slate-500 font-semibold">یوزرز</div>
+      </div>
+      <div class="bg-white rounded-2xl p-2.5 shadow-sm border border-slate-100">
+        <div id="cntOrders" class="text-lg font-extrabold text-indigo-600 ltr">0</div>
+        <div class="text-[11px] text-slate-500 font-semibold">آرڈرز</div>
+      </div>
+      <div class="bg-white rounded-2xl p-2.5 shadow-sm border border-slate-100">
+        <div id="cntFeedback" class="text-lg font-extrabold text-emerald-600 ltr">0</div>
+        <div class="text-[11px] text-slate-500 font-semibold">فیڈ بیک</div>
+      </div>
+      <div class="bg-white rounded-2xl p-2.5 shadow-sm border border-slate-100">
+        <div id="cntNodes" class="text-lg font-extrabold text-purple-600 ltr">0</div>
+        <div class="text-[11px] text-slate-500 font-semibold">نوڈز</div>
+      </div>
+    </div>
+
+    <!-- TAB 1: LIVE STRUCTURE -->
+    <section id="tab-structure" class="tab-panel space-y-3">
+      <div class="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-100">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-sm font-extrabold text-slate-800">لائیو ڈیٹا بیس سٹرکچر</h2>
+          <span class="text-[11px] bg-emerald-50 text-emerald-700 px-2.5 py-0.5 rounded-full font-bold">Real-Time</span>
+        </div>
+        <input id="searchStructure" type="text" placeholder="نوڈ یا کی (Key) تلاش کریں، مثلاً Users, Jobs, Shop..."
+          class="w-full text-xs border border-slate-200 rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-blue-500" />
+      </div>
+
+      <!-- Recent Structure Changes Log -->
+      <div class="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-100">
+        <h3 class="text-xs font-extrabold text-slate-700 mb-2">حالیہ تبدیلیاں (Live Activity Log)</h3>
+        <div id="activityLog" class="space-y-1.5 max-h-44 overflow-y-auto text-xs">
+          <div class="text-slate-400 text-center py-3">تبدیلیوں کا انتظار جاری ہے...</div>
+        </div>
+      </div>
+
+      <!-- Structure Tree -->
+      <div id="structureTree" class="space-y-2.5"></div>
+    </section>
+
+    <!-- TAB 2: USERS -->
+    <section id="tab-users" class="tab-panel hidden space-y-3">
+      <div class="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-100 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-extrabold">یوزرز کی فہرست</h2>
+          <span id="usersBadge" class="text-xs font-bold text-blue-600 ltr">0 users</span>
+        </div>
+        <input id="searchUser" type="text" placeholder="نام، موبائل نمبر یا شہر سے تلاش کریں..."
+          class="w-full text-xs border border-slate-200 rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-blue-500" />
+      </div>
+      <div id="usersList" class="space-y-2.5"></div>
+    </section>
+
+    <!-- TAB 3: ORDERS -->
+    <section id="tab-orders" class="tab-panel hidden space-y-3">
+      <div class="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-100 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-extrabold">آرڈرز</h2>
+          <span id="ordersBadge" class="text-xs font-bold text-indigo-600 ltr">0 orders</span>
+        </div>
+        <input id="searchOrder" type="text" placeholder="آرڈر ID، یوزر، سروس یا اسٹیٹس تلاش کریں..."
+          class="w-full text-xs border border-slate-200 rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-500" />
+      </div>
+      <div id="ordersList" class="space-y-2.5"></div>
+    </section>
+
+    <!-- TAB 4: FEEDBACK -->
+    <section id="tab-feedback" class="tab-panel hidden space-y-3">
+      <div class="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-100 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-extrabold">فیڈ بیک</h2>
+          <span id="feedbackBadge" class="text-xs font-bold text-emerald-600 ltr">0 items</span>
+        </div>
+        <input id="searchFeedback" type="text" placeholder="فیڈ بیک، نام یا پیغام تلاش کریں..."
+          class="w-full text-xs border border-slate-200 rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-emerald-500" />
+      </div>
+      <div id="feedbackList" class="space-y-2.5"></div>
+    </section>
+
+  </main>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 shadow-lg">
+    <div class="grid grid-cols-4 max-w-xl mx-auto">
+      <button data-tab="tab-structure" class="nav-btn flex flex-col items-center py-2.5 text-blue-600 font-bold">
+        <span class="text-base">🌲</span>
+        <span class="text-[11px] mt-0.5">سٹرکچر</span>
+      </button>
+      <button data-tab="tab-users" class="nav-btn flex flex-col items-center py-2.5 text-slate-500 font-semibold">
+        <span class="text-base">👥</span>
+        <span class="text-[11px] mt-0.5">یوزرز</span>
+      </button>
+      <button data-tab="tab-orders" class="nav-btn flex flex-col items-center py-2.5 text-slate-500 font-semibold">
+        <span class="text-base">📦</span>
+        <span class="text-[11px] mt-0.5">آرڈرز</span>
+      </button>
+      <button data-tab="tab-feedback" class="nav-btn flex flex-col items-center py-2.5 text-slate-500 font-semibold">
+        <span class="text-base">💬</span>
+        <span class="text-[11px] mt-0.5">فیڈ بیک</span>
+      </button>
+    </div>
+  </nav>
+
+  <script>
+    const firebaseConfig = {
+      apiKey: "AIzaSyDhBSYrjhZMTtIQbGox7GRwyQgD_zpieAU",
+      authDomain: "e-services-1801a.firebaseapp.com",
+      databaseURL: "https://e-services-1801a-default-rtdb.firebaseio.com",
+      projectId: "e-services-1801a",
+      storageBucket: "e-services-1801a.firebasestorage.app"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    let rootSnapshot = {};
+    let prevRootSnapshot = null;
+    let usersMap = {};
+    let ordersListData = [];
+    let feedbackListData = [];
+    let logs = [];
+    let changedKeys = new Set();
+    let soundEnabled = true;
+    let audioCtx = null;
+
+    const $ = id => document.getElementById(id);
+
+    function esc(v) {
+      return String(v ?? '').replace(/[&<>"']/g, c => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[c]));
+    }
+
+    function nowTimeStr() {
+      return new Date().toLocaleTimeString('en-GB', { hour12: true });
+    }
+
+    // Unlock Web Audio & request browser notification permission on first user interaction
+    function unlockAlerts() {
+      try {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (AudioContextClass) {
+          if (!audioCtx) audioCtx = new AudioContextClass();
+          if (audioCtx.state === 'suspended') audioCtx.resume();
+        }
+      } catch (_) {}
+
+      if ('Notification' in window && Notification.permission === 'default') {
+        Notification.requestPermission().catch(() => {});
+      }
+    }
+
+    document.addEventListener('touchstart', unlockAlerts, { passive: true });
+    document.addEventListener('click', unlockAlerts, { passive: true });
+
+    function toggleSound() {
+      soundEnabled = !soundEnabled;
+      if (soundEnabled) {
+        unlockAlerts();
+        playNotificationSound();
+        $('soundToggleBtn').textContent = '🔔 ساؤنڈ آن';
+        $('soundToggleBtn').className = 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-xs font-bold px-2.5 py-1.5 rounded-xl';
+      } else {
+        $('soundToggleBtn').textContent = '🔕 ساؤنڈ آف';
+        $('soundToggleBtn').className = 'bg-slate-700 border border-slate-500/40 text-slate-300 text-xs font-bold px-2.5 py-1.5 rounded-xl';
+      }
+    }
+
+    function playNotificationSound() {
+      if (!soundEnabled) return;
+      try {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextClass) return;
+        if (!audioCtx) audioCtx = new AudioContextClass();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+
+        const now = audioCtx.currentTime;
+        const notes = [880, 1174.66]; // Two-tone alert chime
+        notes.forEach((freq, idx) => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + idx * 0.14);
+
+          gain.gain.setValueAtTime(0.001, now + idx * 0.14);
+          gain.gain.exponentialRampToValueAtTime(0.25, now + idx * 0.14 + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.14 + 0.28);
+
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now + idx * 0.14);
+          osc.stop(now + idx * 0.14 + 0.3);
+        });
+      } catch (_) {}
+    }
+
+    function triggerBrowserNotification(msg) {
+      if (!('Notification' in window)) return;
+      if (Notification.permission === 'granted') {
+        try {
+          new Notification('E-Services Database Update', {
+            body: msg,
+            tag: 'eservice-db-change',
+            renotify: true
+          });
+        } catch (_) {}
+      }
+    }
+
+    function notifyChange(msg) {
+      showBanner('🔔 ' + msg);
+      playNotificationSound();
+      triggerBrowserNotification(msg);
+    }
+
+    function addLog(msg) {
+      logs.unshift({ time: nowTimeStr(), msg });
+      if (logs.length > 30) logs.pop();
+      renderLogs();
+    }
+
+    function renderLogs() {
+      if (!logs.length) {
+        $('activityLog').innerHTML = '<div class="text-slate-400 text-center py-3">تبدیلیوں کا انتظار جاری ہے...</div>';
+        return;
+      }
+      $('activityLog').innerHTML = logs.map(item => `
+        <div class="flex items-start justify-between gap-2 bg-slate-50 rounded-xl px-2.5 py-2 border border-slate-100">
+          <span class="text-slate-700 font-medium leading-snug">${esc(item.msg)}</span>
+          <span class="text-[10px] text-slate-400 ltr shrink-0">${esc(item.time)}</span>
+        </div>
+      `).join('');
+    }
+
+    function showBanner(msg) {
+      $('changeText').textContent = msg;
+      $('changeBanner').classList.remove('hidden');
+    }
+
+    function dismissBanner() {
+      $('changeBanner').classList.add('hidden');
+    }
+
+    // Connection Status Listener
+    db.ref('.info/connected').on('value', snap => {
+      const connected = snap.val() === true;
+      $('connStatus').textContent = connected ? 'لائیو منسلک ہے (Real-Time Active)' : 'دوبارہ جوڑا جا رہا ہے...';
+      $('connStatus').className = connected ? 'text-[11px] text-emerald-300 mt-0.5' : 'text-[11px] text-amber-300 mt-0.5';
+    });
+
+    // Detect any change anywhere in the database structure
+    function detectStructureChanges(oldObj, newObj) {
+      changedKeys.clear();
+      if (!oldObj) return;
+
+      const oldKeys = Object.keys(oldObj);
+      const newKeys = Object.keys(newObj);
+      const events = [];
+
+      newKeys.forEach(k => {
+        const sOld = JSON.stringify(oldObj[k]);
+        const sNew = JSON.stringify(newObj[k]);
+        if (sOld === undefined) {
+          changedKeys.add(k);
+          events.push(`نیا نوڈ شامل ہوا: ${k}`);
+        } else if (sOld !== sNew) {
+          changedKeys.add(k);
+          events.push(findSubChangeSummary(k, oldObj[k], newObj[k]));
+        }
+      });
+
+      oldKeys.forEach(k => {
+        if (!(k in newObj)) {
+          events.push(`نوڈ حذف ہوا: ${k}`);
+        }
+      });
+
+      if (events.length) {
+        events.forEach(ev => addLog(ev));
+        notifyChange(events[0]);
+      }
+    }
+
+    function findSubChangeSummary(rootKey, prevVal, currVal) {
+      if (typeof prevVal === 'object' && prevVal !== null && typeof currVal === 'object' && currVal !== null) {
+        const pKeys = Object.keys(prevVal);
+        const cKeys = Object.keys(currVal);
+        const added = cKeys.filter(k => !(k in prevVal));
+        const removed = pKeys.filter(k => !(k in currVal));
+        const modified = cKeys.filter(k => (k in prevVal) && JSON.stringify(prevVal[k]) !== JSON.stringify(currVal[k]));
+
+        if (added.length && !modified.length && !removed.length) {
+          return `${rootKey} میں نیا ریکارڈ: ${added.slice(0, 2).join(', ')}`;
+        }
+        if (removed.length && !modified.length && !added.length) {
+          return `${rootKey} سے ریکارڈ حذف: ${removed.slice(0, 2).join(', ')}`;
+        }
+        if (modified.length) {
+          return `${rootKey} میں تبدیلی (${modified.slice(0, 2).join(', ')})`;
+        }
+      }
+      return `${rootKey} میں لائیو تبدیلی آئی`;
+    }
+
+    function countItems(val) {
+      if (val === null || typeof val !== 'object') return 1;
+      return Object.values(val).reduce((acc, v) => acc + countItems(v), 0);
+    }
+
+    // Root Live Listener
+    db.ref('/').on('value', snap => {
+      const val = snap.val() || {};
+      detectStructureChanges(prevRootSnapshot, val);
+      prevRootSnapshot = JSON.parse(JSON.stringify(val));
+      rootSnapshot = val;
+
+      $('lastSyncTime').textContent = nowTimeStr();
+      $('cntNodes').textContent = Object.keys(val).length;
+
+      parseUsers(val.Users || {});
+      parseOrders(val);
+      parseFeedback(val);
+
+      renderStructureTree();
+      renderUsers();
+      renderOrders();
+      renderFeedback();
+    }, err => {
+      $('connStatus').textContent = 'ڈیٹا پڑھنے میں مسئلہ: ' + err.message;
+      $('connStatus').className = 'text-[11px] text-rose-300 mt-0.5';
+    });
+
+    function parseUsers(rawUsers) {
+      usersMap = {};
+      if (!rawUsers || typeof rawUsers !== 'object') {
+        $('cntUsers').textContent = 0;
+        return;
+      }
+      Object.entries(rawUsers).forEach(([key, u]) => {
+        if (!u || typeof u !== 'object') return;
+        const name = u.UserName || u.Name || u.SellerName || 'نام درج نہیں';
+        const mobile = u.Mobile || key || '—';
+        const lastSeenDate = u.LastSeen || u.LastSeenDate || '—';
+        const lastSeenTime = u.LastSeenTime || '—';
+        usersMap[key] = {
+          key,
+          name,
+          mobile,
+          lastSeenDate,
+          lastSeenTime,
+          city: u.City || '',
+          accountType: u.AccountType || u.UserType || ''
+        };
+      });
+      $('cntUsers').textContent = Object.keys(usersMap).length;
+    }
+
+    function parseOrders(root) {
+      const list = [];
+      const ordersNode = root.Orders;
+
+      if (ordersNode && typeof ordersNode === 'object') {
+        if (ordersNode.Active && typeof ordersNode.Active === 'object') {
+          Object.entries(ordersNode.Active).forEach(([mobile, userOrders]) => {
+            if (userOrders && typeof userOrders === 'object') {
+              Object.entries(userOrders).forEach(([orderId, o]) => {
+                if (o && typeof o === 'object') {
+                  list.push({
+                    id: orderId,
+                    mobile: o.Mobile || mobile,
+                    userName: o.UserName || o.Name || usersMap[mobile]?.name || mobile,
+                    title: o.JobType || o.Title || o.ProductName || 'Order',
+                    desc: o.Description || o.Details || '',
+                    status: o.Status || 'Pending',
+                    date: o.OrderDate || o.Date || '—',
+                    time: o.OrderTime || o.Time || '',
+                    fee: o.ProcessingFee || o.Price || o.TotalAmount || ''
+                  });
+                }
+              });
+            }
+          });
+        }
+
+        Object.entries(ordersNode).forEach(([k, v]) => {
+          if (k === 'Active' || !v || typeof v !== 'object') return;
+          if (v.Status || v.JobType || v.OrderDate || v.ProductName || v.Price || v.Title) {
+            list.push({
+              id: k,
+              mobile: v.Mobile || '',
+              userName: v.UserName || v.Name || v.Mobile || 'Customer',
+              title: v.JobType || v.Title || v.ProductName || 'Order',
+              desc: v.Description || '',
+              status: v.Status || 'Pending',
+              date: v.OrderDate || v.Date || '—',
+              time: v.OrderTime || '',
+              fee: v.ProcessingFee || v.Price || v.TotalAmount || ''
+            });
+          } else {
+            Object.entries(v).forEach(([subId, subVal]) => {
+              if (subVal && typeof subVal === 'object') {
+                list.push({
+                  id: subId,
+                  mobile: subVal.Mobile || k,
+                  userName: subVal.UserName || subVal.Name || usersMap[k]?.name || k,
+                  title: subVal.JobType || subVal.Title || subVal.ProductName || 'Order',
+                  desc: subVal.Description || '',
+                  status: subVal.Status || 'Pending',
+                  date: subVal.OrderDate || subVal.Date || '—',
+                  time: subVal.OrderTime || '',
+                  fee: subVal.ProcessingFee || subVal.Price || subVal.TotalAmount || ''
+                });
+              }
+            });
+          }
+        });
+      }
+
+      ordersListData = list;
+      $('cntOrders').textContent = list.length;
+    }
+
+    function parseFeedback(root) {
+      const list = [];
+      const candidates = [root.Feedback, root.Feedbacks, root.Reviews, root.Support];
+
+      candidates.forEach(node => {
+        if (!node || typeof node !== 'object') return;
+        Object.entries(node).forEach(([k, v]) => {
+          if (!v || typeof v !== 'object') return;
+          if (v.Message || v.Feedback || v.Comment || v.Text || v.Review) {
+            list.push({
+              id: k,
+              name: v.UserName || v.Name || usersMap[k]?.name || k,
+              mobile: v.Mobile || v.Phone || '',
+              message: v.Message || v.Feedback || v.Comment || v.Text || v.Review || '',
+              date: v.Date || v.CreatedAt || ''
+            });
+          } else {
+            Object.entries(v).forEach(([subK, subV]) => {
+              if (subV && typeof subV === 'object') {
+                list.push({
+                  id: subK,
+                  name: subV.UserName || subV.Name || usersMap[k]?.name || k,
+                  mobile: subV.Mobile || subV.Phone || k,
+                  message: subV.Message || subV.Feedback || subV.Comment || subV.Text || subV.Review || JSON.stringify(subV),
+                  date: subV.Date || subV.CreatedAt || ''
+                });
+              }
+            });
+          }
+        });
+      });
+
+      feedbackListData = list;
+      $('cntFeedback').textContent = list.length;
+    }
+
+    function renderStructureTree() {
+      const q = ($('searchStructure').value || '').trim().toLowerCase();
+      const entries = Object.entries(rootSnapshot).filter(([k, v]) => {
+        if (!q) return true;
+        return k.toLowerCase().includes(q) || JSON.stringify(v).toLowerCase().includes(q);
+      });
+
+      if (!entries.length) {
+        $('structureTree').innerHTML = '<div class="bg-white rounded-2xl p-6 text-center text-xs text-slate-400">کوئی نوڈ نہیں ملا</div>';
+        return;
+      }
+
+      $('structureTree').innerHTML = entries.map(([key, val]) => {
+        const isObj = val !== null && typeof val === 'object';
+        const childKeys = isObj ? Object.keys(val) : [];
+        const flashClass = changedKeys.has(key) ? 'flash-update border-amber-400' : 'border-slate-100';
+
+        return `
+          <details class="bg-white rounded-2xl p-3.5 shadow-sm border ${flashClass}">
+            <summary class="flex items-center justify-between cursor-pointer list-none">
+              <div class="flex items-center gap-2">
+                <span class="text-sm font-extrabold text-slate-800 ltr">${esc(key)}</span>
+                ${changedKeys.has(key) ? '<span class="text-[10px] bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full font-bold">تبدیل شدہ</span>' : ''}
+              </div>
+              <span class="text-[11px] bg-slate-100 text-slate-600 px-2.5 py-0.5 rounded-full font-bold ltr">
+                ${isObj ? childKeys.length + ' keys · ' + countItems(val) + ' items' : 'value'}
+              </span>
+            </summary>
+            <div class="mt-3 pt-2.5 border-t border-slate-100">
+              <pre class="ltr text-[11px] bg-slate-900 text-emerald-300 p-3 rounded-xl overflow-x-auto max-h-64 leading-relaxed">${esc(JSON.stringify(val, null, 2))}</pre>
+            </div>
+          </details>
+        `;
+      }).join('');
+    }
+
+    function renderUsers() {
+      const q = ($('searchUser').value || '').trim().toLowerCase();
+      const all = Object.values(usersMap).filter(u => {
+        if (!q) return true;
+        return (
+          String(u.name).toLowerCase().includes(q) ||
+          String(u.mobile).toLowerCase().includes(q) ||
+          String(u.city).toLowerCase().includes(q)
+        );
+      });
+
+      $('usersBadge').textContent = `${all.length} users`;
+
+      if (!all.length) {
+        $('usersList').innerHTML = '<div class="bg-white rounded-2xl p-6 text-center text-xs text-slate-400">کوئی یوزر نہیں ملا</div>';
+        return;
+      }
+
+      $('usersList').innerHTML = all.map(u => `
+        <div class="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-100">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <div class="text-sm font-extrabold text-slate-800">${esc(u.name)}</div>
+              <div class="text-xs font-bold text-blue-600 ltr mt-0.5">📱 ${esc(u.mobile)}</div>
+            </div>
+            ${u.accountType ? `<span class="text-[10px] bg-blue-50 text-blue-700 px-2 py-1 rounded-full font-bold">${esc(u.accountType)}</span>` : ''}
+          </div>
+          <div class="grid grid-cols-2 gap-2 mt-3 text-xs">
+            <div class="bg-slate-50 rounded-xl p-2">
+              <div class="text-[10px] text-slate-400">لاسٹ سین ڈیٹ</div>
+              <div class="font-bold text-slate-700 ltr mt-0.5">${esc(u.lastSeenDate)}</div>
+            </div>
+            <div class="bg-slate-50 rounded-xl p-2">
+              <div class="text-[10px] text-slate-400">لاسٹ سین ٹائم</div>
+              <div class="font-bold text-slate-700 ltr mt-0.5">${esc(u.lastSeenTime)}</div>
+            </div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function renderOrders() {
+      const q = ($('searchOrder').value || '').trim().toLowerCase();
+      const filtered = ordersListData.filter(o => {
+        if (!q) return true;
+        return JSON.stringify(o).toLowerCase().includes(q);
+      });
+
+      $('ordersBadge').textContent = `${filtered.length} orders`;
+
+      if (!filtered.length) {
+        $('ordersList').innerHTML = `
+          <div class="bg-white rounded-2xl p-6 text-center text-xs text-slate-400">
+            فی الحال ڈیٹا بیس میں کوئی آرڈر موجود نہیں ہے۔ جیسے ہی آرڈر آئے گا، یہاں لائیو نظر آئے گا۔
+          </div>`;
+        return;
+      }
+
+      $('ordersList').innerHTML = filtered.map(o => `
+        <div class="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-100">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-extrabold text-indigo-600 ltr">#${esc(o.id)}</span>
+            <span class="text-[10px] bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full font-bold">${esc(o.status)}</span>
+          </div>
+          <div class="text-sm font-extrabold text-slate-800 mt-1">${esc(o.title)}</div>
+          ${o.desc ? `<p class="text-xs text-slate-500 mt-1 leading-relaxed">${esc(o.desc)}</p>` : ''}
+          <div class="flex flex-wrap items-center justify-between gap-2 mt-3 pt-2 border-t border-slate-100 text-[11px] text-slate-600">
+            <span>👤 ${esc(o.userName)}</span>
+            <span class="ltr">📅 ${esc(o.date)} ${o.time ? '· ' + esc(o.time) : ''}</span>
+            ${o.fee !== '' ? `<span class="font-bold text-emerald-700 ltr">Rs. ${esc(o.fee)}</span>` : ''}
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function renderFeedback() {
+      const q = ($('searchFeedback').value || '').trim().toLowerCase();
+      const filtered = feedbackListData.filter(f => {
+        if (!q) return true;
+        return JSON.stringify(f).toLowerCase().includes(q);
+      });
+
+      $('feedbackBadge').textContent = `${filtered.length} items`;
+
+      if (!filtered.length) {
+        $('feedbackList').innerHTML = `
+          <div class="bg-white rounded-2xl p-6 text-center text-xs text-slate-400">
+            فی الحال ڈیٹا بیس میں کوئی فیڈ بیک موجود نہیں ہے۔ نیا فیڈ بیک آتے ہی یہاں لائیو دکھے گا۔
+          </div>`;
+        return;
+      }
+
+      $('feedbackList').innerHTML = filtered.map(f => `
+        <div class="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-100">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-extrabold text-slate-800">${esc(f.name)}</span>
+            ${f.date ? `<span class="text-[10px] text-slate-400 ltr">${esc(f.date)}</span>` : ''}
+          </div>
+          ${f.mobile ? `<div class="text-[11px] text-blue-600 ltr mt-0.5">${esc(f.mobile)}</div>` : ''}
+          <p class="text-xs text-slate-700 bg-slate-50 rounded-xl p-2.5 mt-2 leading-relaxed">${esc(f.message)}</p>
+        </div>
+      `).join('');
+    }
+
+    document.querySelectorAll('.nav-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.tab;
+        document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+        $(target).classList.remove('hidden');
+
+        document.querySelectorAll('.nav-btn').forEach(b => {
+          b.classList.remove('text-blue-600', 'font-bold');
+          b.classList.add('text-slate-500', 'font-semibold');
+        });
+        btn.classList.remove('text-slate-500', 'font-semibold');
+        btn.classList.add('text-blue-600', 'font-bold');
+      });
+    });
+
+    $('searchStructure').addEventListener('input', renderStructureTree);
+    $('searchUser').addEventListener('input', renderUsers);
+    $('searchOrder').addEventListener('input', renderOrders);
+    $('searchFeedback').addEventListener('input', renderFeedback);
+  </script>
+</body>
+</html>
