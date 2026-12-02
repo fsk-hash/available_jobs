@@ -1,0 +1,1049 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E-Services | Administration Panel</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-database-compat.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+*{box-sizing:border-box}
+body{font-family:Inter,sans-serif;background:linear-gradient(135deg,#eff6ff,#f8fafc,#eef2ff);min-height:100vh;overflow-x:hidden}
+.glass{background:rgba(255,255,255,.94);backdrop-filter:blur(12px)}
+.tab{display:flex;align-items:center;gap:12px;width:100%;padding:12px 16px;border-radius:12px;color:#64748b;font-size:13px;font-weight:600;text-align:left;transition:.2s}
+.tab:hover{background:#f1f5f9;color:#1e293b}
+.tab.active{background:#1e293b;color:white;box-shadow:0 6px 18px #0f172a22}
+.panel{display:none}.panel.active{display:block}
+#busy{position:fixed;inset:0;z-index:100;background:#0f172ad9;backdrop-filter:blur(8px);display:none;align-items:center;justify-content:center;color:white;text-align:center}
+.orbit{width:76px;height:76px;border:4px solid #334155;border-top-color:#60a5fa;border-right-color:#34d399;border-radius:50%;animation:spin 1s linear infinite;margin:auto}
+.orbit:after{content:"";display:block;width:35px;height:35px;border:3px solid #475569;border-bottom-color:#c084fc;border-radius:50%;margin:16px;animation:spin 1.4s linear infinite reverse}
+@keyframes spin{to{transform:rotate(360deg)}}
+.shine{height:3px;background:linear-gradient(90deg,transparent,#60a5fa,#34d399,#c084fc,transparent);background-size:200% 100%;animation:shine 1.5s linear infinite}
+@keyframes shine{to{background-position:200% 0}}
+</style>
+</head>
+<body class="text-slate-800">
+
+<!-- Progress Popup Overlay (From DEO Portal) -->
+<div id="busy">
+  <div class="px-4">
+    <div class="orbit"></div>
+    <div class="mt-6 text-base sm:text-lg font-bold tracking-wide" id="busyTitle">Processing... Please Wait</div>
+    <div class="text-xs sm:text-sm text-slate-300 mt-2">Securely communicating with E-Services</div>
+    <div class="shine mt-6 rounded-full"></div>
+  </div>
+</div>
+
+<!-- Login Screen -->
+<div id="login" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-md overflow-y-auto">
+  <div class="glass rounded-3xl shadow-2xl w-full max-w-md p-6 sm:p-8 my-auto">
+    <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-700 text-white flex items-center justify-center text-xl font-extrabold mx-auto">ES</div>
+    <h1 class="text-xl sm:text-2xl font-extrabold text-center mt-4">Administration Panel</h1>
+    <p class="text-xs sm:text-sm text-slate-500 text-center mt-1 mb-6">Supervisor & Administrator Authentication</p>
+    <form id="loginForm" class="space-y-4">
+      <input id="mobile" autocomplete="username" placeholder="Mobile Number (03001234567)" required class="w-full border border-slate-200 rounded-xl px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-blue-500">
+      <input id="password" type="password" autocomplete="current-password" placeholder="Password" required class="w-full border border-slate-200 rounded-xl px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-blue-500">
+      <button id="loginBtn" class="w-full bg-slate-900 hover:bg-blue-700 text-white font-bold rounded-xl py-3 text-sm transition">Secure Login</button>
+    </form>
+    <p id="loginError" class="text-rose-600 text-xs text-center mt-4 font-semibold"></p>
+  </div>
+</div>
+
+<!-- Main Application -->
+<div id="app" class="hidden min-h-screen lg:h-screen flex flex-col">
+  <header class="min-h-[64px] bg-slate-900 text-white flex items-center justify-between px-3 sm:px-5 py-2 shrink-0 shadow-lg z-30 gap-2">
+    <div class="flex items-center gap-2 sm:gap-3 min-w-0">
+      <button id="menuToggle" onclick="toggleSidebar()" class="lg:hidden w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-lg font-bold shrink-0" aria-label="Toggle Menu">☰</button>
+      <div class="bg-blue-600 rounded-lg px-2.5 py-1.5 sm:px-3 sm:py-2 font-extrabold text-xs sm:text-sm shrink-0">E-Services</div>
+      <div class="truncate">
+        <div class="font-bold text-xs sm:text-sm truncate">Administration Panel</div>
+        <div class="text-[10px] text-slate-400 hidden sm:block">Management & Operations Control</div>
+      </div>
+    </div>
+    <div class="flex items-center gap-2 sm:gap-4 shrink-0">
+      <button onclick="refreshAll()" class="text-[11px] sm:text-xs bg-blue-600/20 text-blue-300 hover:bg-blue-600 hover:text-white border border-blue-500/30 rounded-lg px-2.5 py-1.5 sm:px-3 sm:py-2 font-semibold transition">↻ <span class="hidden sm:inline">Sync Data</span></button>
+      <div class="text-right hidden md:block">
+        <div id="headName" class="text-sm font-semibold">—</div>
+        <div id="headRole" class="text-[11px] text-emerald-300">—</div>
+      </div>
+      <button id="logout" class="text-[11px] sm:text-xs bg-slate-700 hover:bg-rose-600 rounded-lg px-2.5 py-1.5 sm:px-3 sm:py-2 font-semibold transition">Log Out</button>
+    </div>
+  </header>
+
+  <!-- Mobile Backdrop for Sidebar -->
+  <div id="sidebarBackdrop" onclick="closeSidebar()" class="fixed inset-0 bg-slate-950/50 z-30 hidden lg:hidden"></div>
+
+  <div class="flex flex-1 min-h-0 relative">
+    <!-- Left Sidebar Menu (Responsive Drawer on Mobile) -->
+    <aside id="sidebar" class="fixed lg:static inset-y-0 left-0 z-40 w-64 bg-white border-r border-slate-200 p-4 flex flex-col gap-1.5 shrink-0 transform -translate-x-full lg:translate-x-0 transition-transform duration-200 ease-in-out">
+      <div class="flex items-center justify-between px-3 mb-2">
+        <span class="text-[10px] uppercase tracking-widest text-slate-400 font-bold">Navigation Menu</span>
+        <button onclick="closeSidebar()" class="lg:hidden text-slate-400 hover:text-slate-700 text-lg font-bold">&times;</button>
+      </div>
+      <button class="tab active" data-tab="dashboard">▦ <span>Dashboard</span></button>
+      <button class="tab" data-tab="users">👥 <span>Users Management</span></button>
+      <button class="tab" data-tab="orders">📦 <span>Orders</span></button>
+      <button class="tab" data-tab="jobs">💼 <span>Jobs</span></button>
+      <button class="tab" data-tab="feedbacks">💬 <span>Feedbacks</span></button>
+      
+      <div class="mt-auto rounded-xl bg-slate-50 border border-slate-100 p-3 text-xs text-slate-500">
+        <div class="font-bold text-slate-700 mb-1">Active Session</div>
+        <div id="sideMobile" class="font-mono text-blue-600 font-semibold break-all"></div>
+      </div>
+    </aside>
+
+    <!-- Right Content Area -->
+    <main class="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-5 md:p-7 w-full">
+      
+      <!-- 1. DASHBOARD PANEL -->
+      <section id="dashboard" class="panel active">
+        <div class="mb-5 sm:mb-6">
+          <p class="text-xs font-bold uppercase tracking-wider text-blue-600">System Overview</p>
+          <h2 class="text-xl sm:text-2xl font-extrabold mt-1">Welcome, <span id="welcomeName">Admin</span></h2>
+          <p class="text-xs sm:text-sm text-slate-500 mt-1">Real-time statistics from E-Services Database.</p>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-5 mb-6">
+          <div onclick="switchTab('users')" class="cursor-pointer glass border border-white rounded-2xl p-5 sm:p-6 shadow-sm hover:shadow-md transition">
+            <div class="flex justify-between items-center">
+              <span class="text-xs text-slate-500 font-bold uppercase">Total Users</span>
+              <span class="w-9 h-9 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center font-bold">👥</span>
+            </div>
+            <div id="statUsers" class="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-3">0</div>
+            <div class="text-xs text-blue-600 font-semibold mt-2">Click to manage & search →</div>
+          </div>
+
+          <div onclick="switchTab('orders')" class="cursor-pointer glass border border-white rounded-2xl p-5 sm:p-6 shadow-sm hover:shadow-md transition">
+            <div class="flex justify-between items-center">
+              <span class="text-xs text-slate-500 font-bold uppercase">Total Orders</span>
+              <span class="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center font-bold">📦</span>
+            </div>
+            <div id="statOrders" class="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-3">0</div>
+            <div class="text-xs text-emerald-600 font-semibold mt-2">Click to view user folders →</div>
+          </div>
+
+          <div onclick="switchTab('feedbacks')" class="cursor-pointer glass border border-white rounded-2xl p-5 sm:p-6 shadow-sm hover:shadow-md transition">
+            <div class="flex justify-between items-center">
+              <span class="text-xs text-slate-500 font-bold uppercase">Total Feedbacks</span>
+              <span class="w-9 h-9 rounded-xl bg-purple-100 text-purple-600 flex items-center justify-center font-bold">💬</span>
+            </div>
+            <div id="statFeedbacks" class="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-3">0</div>
+            <div class="text-xs text-purple-600 font-semibold mt-2">Click to view feedbacks →</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. USERS PANEL (Single Unified Search Bar) -->
+      <section id="users" class="panel">
+        <div class="flex flex-wrap justify-between items-center gap-3 mb-5">
+          <div>
+            <h2 class="text-xl sm:text-2xl font-extrabold">Users Management</h2>
+            <p class="text-xs sm:text-sm text-slate-500 mt-1">Search by Name, Phone, City, or AccountType and update user profile fields.</p>
+          </div>
+          <span id="userCountBadge" class="px-3 py-1.5 rounded-full bg-blue-100 text-blue-800 text-xs font-bold">0 Users</span>
+        </div>
+
+        <!-- Single Unified Search Bar -->
+        <div class="glass border border-white rounded-2xl p-3 sm:p-4 shadow-sm mb-5">
+          <input id="searchUserUnified" oninput="renderUsers()" placeholder="Search by Name, Phone Number, City, or AccountType..." class="w-full border border-slate-200 rounded-xl px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-blue-500">
+        </div>
+
+        <div id="usersList" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
+      </section>
+
+      <!-- 3. ORDERS PANEL -->
+      <section id="orders" class="panel">
+        <div class="flex flex-wrap justify-between items-center gap-3 mb-5">
+          <div>
+            <h2 class="text-xl sm:text-2xl font-extrabold">Orders Management</h2>
+            <p class="text-xs sm:text-sm text-slate-500 mt-1">Organized by Active/Completed status and grouped into User Folders.</p>
+          </div>
+          <div class="flex flex-wrap bg-white p-1 rounded-xl border border-slate-200 shadow-sm w-full sm:w-auto">
+            <button id="btnOrderActive" onclick="setOrderCat('active')" class="flex-1 sm:flex-initial px-3 sm:px-4 py-2 rounded-lg text-xs font-bold bg-slate-900 text-white transition">Active (<span id="countActive">0</span>)</button>
+            <button id="btnOrderCompleted" onclick="setOrderCat('completed')" class="flex-1 sm:flex-initial px-3 sm:px-4 py-2 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition">Completed (<span id="countCompleted">0</span>)</button>
+          </div>
+        </div>
+
+        <div id="ordersContainer" class="space-y-4"></div>
+      </section>
+
+      <!-- 4. JOBS PANEL -->
+      <section id="jobs" class="panel">
+        <div class="flex flex-wrap justify-between items-center gap-3 mb-5">
+          <div>
+            <h2 class="text-xl sm:text-2xl font-extrabold">Jobs Directory & Expiry Control</h2>
+            <p class="text-xs sm:text-sm text-slate-500 mt-1">Select a category to inspect jobs, edit details, or manage expired deadlines.</p>
+          </div>
+          <div class="flex items-center gap-2 bg-white px-3 sm:px-4 py-2 rounded-xl border border-slate-200 shadow-sm w-full sm:w-auto">
+            <label class="text-xs font-bold text-slate-500 shrink-0">Category:</label>
+            <select id="jobCategorySelect" onchange="renderJobs()" class="text-sm font-bold text-blue-700 outline-none bg-transparent cursor-pointer w-full sm:w-auto"></select>
+          </div>
+        </div>
+
+        <div id="jobsList" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+      </section>
+
+      <!-- 5. FEEDBACKS PANEL -->
+      <section id="feedbacks" class="panel">
+        <div class="flex flex-wrap justify-between items-center gap-3 mb-5">
+          <div>
+            <h2 class="text-xl sm:text-2xl font-extrabold">User Feedbacks</h2>
+            <p class="text-xs sm:text-sm text-slate-500 mt-1">View and search submitted feedbacks.</p>
+          </div>
+          <input id="searchFeedback" oninput="renderFeedbacks()" placeholder="Search feedbacks..." class="w-full sm:w-72 bg-white border border-slate-200 rounded-xl px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-blue-500">
+        </div>
+
+        <div id="feedbacksList" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+      </section>
+
+    </main>
+  </div>
+</div>
+
+<!-- User Edit Modal -->
+<div id="userModal" class="fixed inset-0 z-50 hidden bg-slate-950/75 backdrop-blur-sm items-center justify-center p-3 sm:p-4">
+  <div class="bg-white rounded-3xl shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
+    <div class="px-4 sm:px-6 py-4 bg-slate-900 text-white flex justify-between items-center gap-2">
+      <div class="min-w-0">
+        <h3 class="font-bold text-sm sm:text-base">Edit User Profile</h3>
+        <p id="modalUserKey" class="text-[11px] sm:text-xs text-slate-400 font-mono truncate"></p>
+      </div>
+      <button onclick="closeUserModal()" class="text-slate-400 hover:text-white text-xl font-bold px-2 shrink-0">&times;</button>
+    </div>
+    <form id="userEditForm" class="p-4 sm:p-6 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 flex-1"></form>
+    <div class="px-4 sm:px-6 py-3.5 sm:py-4 bg-slate-50 border-t flex justify-end gap-2 sm:gap-3">
+      <button type="button" onclick="closeUserModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-600 hover:bg-slate-100">Cancel</button>
+      <button type="button" onclick="saveUserChanges()" class="px-4 sm:px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow">Save All Changes</button>
+    </div>
+  </div>
+</div>
+
+<!-- Job Edit Popup Modal (All Fields Editable Except Researcher for Supervisor) -->
+<div id="jobModal" class="fixed inset-0 z-50 hidden bg-slate-950/75 backdrop-blur-sm items-center justify-center p-3 sm:p-4">
+  <div class="bg-white rounded-3xl shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
+    <div class="px-4 sm:px-6 py-4 bg-slate-900 text-white flex justify-between items-center gap-2">
+      <div class="min-w-0">
+        <h3 class="font-bold text-sm sm:text-base">Edit Job Details</h3>
+        <p id="modalJobPath" class="text-[11px] sm:text-xs text-slate-400 font-mono truncate"></p>
+      </div>
+      <button onclick="closeJobModal()" class="text-slate-400 hover:text-white text-xl font-bold px-2 shrink-0">&times;</button>
+    </div>
+    <form id="jobEditForm" class="p-4 sm:p-6 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 flex-1"></form>
+    <div class="px-4 sm:px-6 py-3.5 sm:py-4 bg-slate-50 border-t flex justify-end gap-2 sm:gap-3">
+      <button type="button" onclick="closeJobModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-600 hover:bg-slate-100">Cancel</button>
+      <button type="button" onclick="saveJobChanges()" class="px-4 sm:px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow">Update</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const firebaseConfig = {
+  apiKey: "AIzaSyDhBSYrjhZMTtIQbGox7GRwyQgD_zpieAU",
+  authDomain: "e-services-1801a.firebaseapp.com",
+  databaseURL: "https://e-services-1801a-default-rtdb.firebaseio.com",
+  projectId: "e-services-1801a",
+  storageBucket: "e-services-1801a.firebasestorage.app"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database(), auth = firebase.auth();
+
+let me = null, meMobile = '', isAdmin = false, busyCount = 0;
+let dbUsers = {}, dbOrders = {}, dbJobs = {}, dbFeedbacks = {};
+let allUserSchemaKeys = [];
+let currentOrderCat = 'active';
+let expandedFolders = new Set();
+let editingUserKey = null;
+let editingJobCtx = null;
+
+const $ = id => document.getElementById(id);
+
+function toggleSidebar() {
+  const sb = $('sidebar');
+  const bd = $('sidebarBackdrop');
+  const isClosed = sb.classList.contains('-translate-x-full');
+  if (isClosed) {
+    sb.classList.remove('-translate-x-full');
+    bd.classList.remove('hidden');
+  } else {
+    closeSidebar();
+  }
+}
+
+function closeSidebar() {
+  $('sidebar').classList.add('-translate-x-full');
+  $('sidebarBackdrop').classList.add('hidden');
+}
+
+function busy(on, title = 'Processing... Please Wait') {
+  $('busyTitle').textContent = title;
+  busyCount = Math.max(0, busyCount + (on ? 1 : -1));
+  $('busy').style.display = busyCount ? 'flex' : 'none';
+}
+
+function esc(v) {
+  return String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function norm(v) {
+  let x = (v || '').trim().replace(/[\s-]/g, '');
+  if (x.startsWith('+92')) x = '0' + x.slice(3);
+  else if (x.startsWith('92') && x.length === 12) x = '0' + x.slice(2);
+  else if (x.length === 10 && x.startsWith('3')) x = '0' + x;
+  return x;
+}
+
+function emails(m) {
+  let a = [m + '@gmail.com'];
+  if (m.startsWith('03') && m.length === 11) a.push('92' + m.slice(1) + '@gmail.com');
+  return [...new Set(a)];
+}
+
+// 1. AUTHENTICATION (Eligible: Supervisor OR Administrator)
+$('loginForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  $('loginError').textContent = '';
+  let m = norm($('mobile').value), pw = $('password').value;
+  if (!/^03\d{9}$/.test(m)) {
+    $('loginError').textContent = 'براہ کرم درست پاکستانی موبائل نمبر درج کریں (03001234567)۔';
+    return;
+  }
+  busy(true, 'Verifying Credentials...');
+  $('loginBtn').disabled = true;
+  try {
+    let credential = null, last = null;
+    for (const email of emails(m)) {
+      try {
+        credential = await auth.signInWithEmailAndPassword(email, pw);
+        break;
+      } catch (err) {
+        last = err;
+        if (!['auth/invalid-credential', 'auth/invalid-login-credentials', 'auth/wrong-password', 'auth/user-not-found', 'auth/invalid-email'].includes(err.code)) throw err;
+      }
+    }
+    if (!credential) throw last || new Error('Authentication failed.');
+
+    let userData = null;
+    const candidateKeys = [m, m.slice(1), '+92' + m.slice(1)];
+    for (const k of candidateKeys) {
+      const snap = await db.ref('Users/' + k).once('value');
+      if (snap.exists()) { userData = snap.val(); break; }
+    }
+
+    const accType = String(userData?.AccountType || '').trim().toLowerCase();
+    const isSupervisorRole = accType === 'supervisor' || accType === 'supervisor (male)' || accType === 'supervisor (female)';
+    const isAdminRole = accType === 'administrator' || accType === 'admin';
+
+    if (!userData || (!isSupervisorRole && !isAdminRole)) {
+      await auth.signOut();
+      throw new Error('Access Denied: صرف Supervisor یا Administrator ہی اس پینل میں لاگ ان کر سکتے ہیں۔');
+    }
+
+    isAdmin = isAdminRole;
+    meMobile = m;
+    me = { name: userData.UserName || userData.Name || m, role: userData.AccountType };
+    $('login').classList.add('hidden');
+    $('app').classList.remove('hidden');
+    $('headName').textContent = me.name;
+    $('headRole').textContent = me.role.toUpperCase();
+    $('welcomeName').textContent = me.name;
+    $('sideMobile').textContent = meMobile;
+
+    await refreshAll();
+  } catch (err) {
+    $('loginError').textContent = err.message || 'Login failed. Check credentials.';
+  } finally {
+    busy(false);
+    $('loginBtn').disabled = false;
+  }
+});
+
+$('logout').addEventListener('click', async () => {
+  busy(true, 'Signing Out...');
+  try {
+    await auth.signOut();
+    me = null; meMobile = ''; isAdmin = false;
+    closeSidebar();
+    $('app').classList.add('hidden');
+    $('login').classList.remove('hidden');
+    $('password').value = '';
+  } finally {
+    busy(false);
+  }
+});
+
+// 2. LOAD ALL DATABASE NODES
+async function refreshAll() {
+  busy(true, 'Loading Database Records...');
+  try {
+    const [uSnap, oSnap, jSnap, fSnap] = await Promise.all([
+      db.ref('Users').once('value'),
+      db.ref('Orders').once('value'),
+      db.ref('Jobs').once('value'),
+      db.ref('Feedbacks').once('value')
+    ]);
+    dbUsers = uSnap.val() || {};
+    dbOrders = oSnap.val() || {};
+    dbJobs = jSnap.val() || {};
+    dbFeedbacks = fSnap.val() || {};
+
+    extractMaxUserFields();
+    populateJobCategories();
+    updateDashboardStats();
+    renderUsers();
+    renderOrders();
+    renderJobs();
+    renderFeedbacks();
+  } catch (err) {
+    alert('Error loading data: ' + err.message);
+  } finally {
+    busy(false);
+  }
+}
+
+function extractMaxUserFields() {
+  const keySet = new Set([
+    'UserName', 'Mobile', 'AccountType', 'City', 'Address', 'CNIC', 'DOB',
+    'Email', 'EmergencyMobile', 'Gender', 'GuardianName', 'JobExperience',
+    'MaritalStatus', 'Qualification', 'Skills', 'Balance', 'Customersince',
+    'LastSeen', 'LastSeenTime', 'Password', 'SellerName', 'SellerWhatsapp', 'Status'
+  ]);
+  Object.values(dbUsers).forEach(u => {
+    if (u && typeof u === 'object') {
+      Object.keys(u).forEach(k => keySet.add(k));
+    }
+  });
+  allUserSchemaKeys = Array.from(keySet);
+}
+
+function getFlattenedOrders() {
+  const list = [];
+  if (!dbOrders || typeof dbOrders !== 'object') return list;
+
+  Object.entries(dbOrders).forEach(([topKey, topVal]) => {
+    if (!topVal || typeof topVal !== 'object') return;
+    if (topKey === 'AppliedJobs') {
+      Object.entries(topVal).forEach(([uMob, arrVal]) => {
+        let parsed = arrVal;
+        if (typeof arrVal === 'string') {
+          try { parsed = JSON.parse(arrVal); } catch { parsed = []; }
+        }
+        if (Array.isArray(parsed)) {
+          parsed.forEach((item, idx) => {
+            if (item && typeof item === 'object') {
+              list.push({
+                path: `Orders/AppliedJobs/${uMob}/${idx}`,
+                userMobile: uMob,
+                orderId: item.OrderID || item.id || `APP-${idx + 1}`,
+                ...item
+              });
+            }
+          });
+        }
+      });
+      return;
+    }
+
+    Object.entries(topVal).forEach(([secondKey, secondVal]) => {
+      if (!secondVal || typeof secondVal !== 'object') return;
+      if (secondVal.JobType || secondVal.Status || secondVal.OrderDate) {
+        list.push({
+          path: `Orders/${topKey}/${secondKey}`,
+          userMobile: secondVal.Mobile || topKey,
+          orderId: secondKey,
+          ...secondVal
+        });
+      } else {
+        Object.entries(secondVal).forEach(([orderId, orderObj]) => {
+          if (orderObj && typeof orderObj === 'object') {
+            list.push({
+              path: `Orders/${topKey}/${secondKey}/${orderId}`,
+              userMobile: secondKey,
+              orderId: orderId,
+              ...orderObj
+            });
+          }
+        });
+      }
+    });
+  });
+  return list;
+}
+
+function getFlattenedFeedbacks() {
+  const list = [];
+  if (!dbFeedbacks || typeof dbFeedbacks !== 'object') return list;
+  Object.entries(dbFeedbacks).forEach(([k, v]) => {
+    if (v && typeof v === 'object') {
+      if (v.Message || v.Feedback || v.Comment || v.Text || v.UserName) {
+        list.push({ id: k, ...v });
+      } else {
+        Object.entries(v).forEach(([subK, subV]) => {
+          if (subV && typeof subV === 'object') list.push({ id: `${k} / ${subK}`, ...subV });
+        });
+      }
+    }
+  });
+  return list;
+}
+
+function updateDashboardStats() {
+  $('statUsers').textContent = Object.keys(dbUsers).length;
+  $('statOrders').textContent = getFlattenedOrders().length;
+  $('statFeedbacks').textContent = getFlattenedFeedbacks().length;
+}
+
+// 3. USERS RENDER & EDIT MODAL
+function renderUsers() {
+  const q = $('searchUserUnified').value.trim().toLowerCase();
+
+  const entries = Object.entries(dbUsers).filter(([key, u]) => {
+    if (!u || typeof u !== 'object') return false;
+    if (!q) return true;
+    const name = String(u.UserName || u.Name || '').toLowerCase();
+    const phone = String(u.Mobile || key || '').toLowerCase();
+    const city = String(u.City || u.CityMentioned || '').toLowerCase();
+    const role = String(u.AccountType || u.UserType || '').toLowerCase();
+    return name.includes(q) || phone.includes(q) || key.toLowerCase().includes(q) || city.includes(q) || role.includes(q);
+  });
+
+  $('userCountBadge').textContent = `${entries.length} Users Found`;
+
+  if (!entries.length) {
+    $('usersList').innerHTML = '<div class="col-span-full glass rounded-2xl p-8 text-center text-sm text-slate-500">No users match your search.</div>';
+    return;
+  }
+
+  $('usersList').innerHTML = entries.map(([key, u]) => {
+    const name = u.UserName || u.Name || 'Unnamed User';
+    const role = u.AccountType || u.UserType || 'Customer';
+    const phone = u.Mobile || key;
+    const city = u.City || '—';
+    const fieldCount = Object.keys(u).length;
+
+    return `
+      <div class="glass border border-white rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col justify-between hover:shadow-md transition">
+        <div>
+          <div class="flex justify-between items-start gap-2">
+            <div class="min-w-0">
+              <h3 class="font-bold text-sm sm:text-base text-slate-900 truncate">${esc(name)}</h3>
+              <p class="text-xs font-mono text-blue-600 font-semibold mt-0.5 break-all">${esc(phone)}</p>
+            </div>
+            <span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-slate-900 text-white shrink-0">${esc(role)}</span>
+          </div>
+          <div class="grid grid-cols-2 gap-2 text-xs mt-4 bg-slate-50 p-3 rounded-xl">
+            <div class="truncate"><span class="text-slate-400 block">City</span><span class="font-semibold">${esc(city)}</span></div>
+            <div class="truncate"><span class="text-slate-400 block">Last Seen</span><span class="font-semibold">${esc(u.LastSeen || '—')}</span></div>
+            <div class="truncate"><span class="text-slate-400 block">CNIC</span><span class="font-semibold">${esc(u.CNIC || '—')}</span></div>
+            <div class="truncate"><span class="text-slate-400 block">Active Fields</span><span class="font-semibold text-emerald-600">${fieldCount} / ${allUserSchemaKeys.length}</span></div>
+          </div>
+        </div>
+        <button onclick="openUserModal('${esc(key)}')" class="mt-4 w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition">
+          ✎ View & Update Full Profile
+        </button>
+      </div>
+    `;
+  }).join('');
+}
+
+function openUserModal(userKey) {
+  editingUserKey = userKey;
+  const u = dbUsers[userKey] || {};
+  $('modalUserKey').textContent = `Database Node: Users/${userKey}`;
+
+  $('userEditForm').innerHTML = allUserSchemaKeys.map(field => {
+    const val = u[field] !== undefined && u[field] !== null ? u[field] : '';
+    const isAccTypeField = field === 'AccountType';
+    const lockedForSupervisor = isAccTypeField && !isAdmin;
+
+    return `
+      <div>
+        <label class="block text-[11px] font-bold text-slate-600 mb-1">
+          ${esc(field)}
+          ${lockedForSupervisor ? '<span class="text-rose-600 font-semibold"> (Administrator Only)</span>' : ''}
+        </label>
+        <input
+          name="${esc(field)}"
+          value="${esc(val)}"
+          ${lockedForSupervisor ? 'disabled' : ''}
+          placeholder="Enter ${esc(field)}..."
+          class="w-full border ${lockedForSupervisor ? 'border-slate-200 bg-slate-100 text-slate-500 cursor-not-allowed' : 'border-slate-200 bg-white'} rounded-xl px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-blue-500"
+        >
+      </div>
+    `;
+  }).join('');
+
+  $('userModal').classList.remove('hidden');
+  $('userModal').classList.add('flex');
+}
+
+function closeUserModal() {
+  $('userModal').classList.add('hidden');
+  $('userModal').classList.remove('flex');
+  editingUserKey = null;
+}
+
+async function saveUserChanges() {
+  if (!editingUserKey) return;
+  const form = $('userEditForm');
+  const inputs = form.querySelectorAll('input');
+  const updates = {};
+  inputs.forEach(inp => {
+    if (inp.disabled) return;
+    let val = inp.value;
+    if (inp.name === 'Status' && (val === 'true' || val === 'false')) {
+      val = (val === 'true');
+    }
+    updates[inp.name] = val;
+  });
+
+  busy(true, 'Updating User Profile...');
+  try {
+    await db.ref('Users/' + editingUserKey).update(updates);
+    dbUsers[editingUserKey] = { ...dbUsers[editingUserKey], ...updates };
+    renderUsers();
+    closeUserModal();
+    alert('User profile updated successfully!');
+  } catch (err) {
+    alert('Update failed: ' + err.message);
+  } finally {
+    busy(false);
+  }
+}
+
+// 4. ORDERS RENDER
+function setOrderCat(cat) {
+  currentOrderCat = cat;
+  $('btnOrderActive').className = cat === 'active'
+    ? 'flex-1 sm:flex-initial px-3 sm:px-4 py-2 rounded-lg text-xs font-bold bg-slate-900 text-white transition'
+    : 'flex-1 sm:flex-initial px-3 sm:px-4 py-2 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition';
+  $('btnOrderCompleted').className = cat === 'completed'
+    ? 'flex-1 sm:flex-initial px-3 sm:px-4 py-2 rounded-lg text-xs font-bold bg-emerald-600 text-white transition'
+    : 'flex-1 sm:flex-initial px-3 sm:px-4 py-2 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 transition';
+  renderOrders();
+}
+
+function isOrderCompleted(o) {
+  const st = String(o.Status || '').trim().toLowerCase();
+  const cDate = String(o.CompleteDate || o.CompletedDate || '').trim();
+  return st === 'completed' && cDate !== '';
+}
+
+function getOrderPriorityScore(o) {
+  const isUrgent = String(o.Priority || '').trim().toLowerCase() === 'urgent';
+  const jt = String(o.JobType || '').trim().toLowerCase();
+  const isPreferredType = jt === 'composing' || jt === 'online job apply';
+  if (isUrgent && isPreferredType) return 4;
+  if (isUrgent) return 3;
+  if (isPreferredType) return 2;
+  return 1;
+}
+
+function renderOrders() {
+  const all = getFlattenedOrders();
+  const activeOrders = all.filter(o => !isOrderCompleted(o));
+  const completedOrders = all.filter(o => isOrderCompleted(o));
+
+  $('countActive').textContent = activeOrders.length;
+  $('countCompleted').textContent = completedOrders.length;
+
+  const targetList = currentOrderCat === 'active' ? activeOrders : completedOrders;
+
+  if (!targetList.length) {
+    $('ordersContainer').innerHTML = `<div class="glass rounded-2xl p-10 text-center text-sm text-slate-500">No ${currentOrderCat} orders found in the database.</div>`;
+    return;
+  }
+
+  const grouped = {};
+  targetList.forEach(o => {
+    const mob = String(o.userMobile || 'Unknown');
+    if (!grouped[mob]) grouped[mob] = [];
+    grouped[mob].push(o);
+  });
+
+  Object.values(grouped).forEach(arr => {
+    arr.sort((a, b) => getOrderPriorityScore(b) - getOrderPriorityScore(a));
+  });
+
+  const sortedUserKeys = Object.keys(grouped).sort((uA, uB) => {
+    const maxA = Math.max(...grouped[uA].map(getOrderPriorityScore));
+    const maxB = Math.max(...grouped[uB].map(getOrderPriorityScore));
+    return maxB - maxA;
+  });
+
+  const statusOptions = [
+    'Sent to Administrator',
+    'Process Started',
+    'Waiting for Payment',
+    'Waiting for Documents',
+    'Completed',
+    'Other'
+  ];
+
+  $('ordersContainer').innerHTML = sortedUserKeys.map(mob => {
+    const userOrders = grouped[mob];
+    const uInfo = dbUsers[mob] || dbUsers[norm(mob)] || {};
+    const uName = uInfo.UserName || uInfo.Name || userOrders[0]?.UserName || mob;
+    const hasUrgent = userOrders.some(o => String(o.Priority || '').trim().toLowerCase() === 'urgent');
+    const folderId = `${currentOrderCat}_${mob}`;
+    const isOpen = expandedFolders.has(folderId);
+
+    const ordersHtml = userOrders.map((o, idx) => {
+      const uid = `${mob}_${o.orderId}_${idx}`.replace(/[^a-zA-Z0-9_-]/g, '_');
+      const curStatus = String(o.Status || 'Sent to Administrator').trim();
+      const isCustomStatus = !statusOptions.slice(0, 5).includes(curStatus);
+      const isUrg = String(o.Priority || '').trim().toLowerCase() === 'urgent';
+
+      return `
+        <div class="bg-white border ${isUrg ? 'border-rose-300 ring-1 ring-rose-100' : 'border-slate-200'} rounded-xl p-3.5 sm:p-4 shadow-sm">
+          <div class="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-2">
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <span class="text-[10px] sm:text-[11px] font-bold uppercase px-2 py-0.5 rounded bg-blue-50 text-blue-700">${esc(o.JobType || 'Service')}</span>
+                ${isUrg ? '<span class="text-[10px] sm:text-[11px] font-extrabold uppercase px-2 py-0.5 rounded bg-rose-600 text-white animate-pulse">⚡ URGENT</span>' : ''}
+                <span class="text-xs font-mono text-slate-400">#${esc(o.orderId)}</span>
+              </div>
+              <h4 class="font-bold text-sm text-slate-900 mt-1.5 break-words">${esc(o.Description || o.Title || 'Order Request')}</h4>
+            </div>
+            <div class="sm:text-right text-xs shrink-0">
+              <span class="inline-block px-2.5 py-1 rounded-full font-bold ${isOrderCompleted(o) ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
+                ${esc(curStatus)}
+              </span>
+              <div class="text-slate-400 mt-1">Date: ${esc(o.OrderDate || '—')}</div>
+              ${o.CompleteDate ? `<div class="text-emerald-600 font-semibold">Completed: ${esc(o.CompleteDate)}</div>` : ''}
+            </div>
+          </div>
+
+          <div class="mt-4 pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3">
+            <label class="text-xs font-bold text-slate-600 shrink-0">Change Status:</label>
+            <select id="sel_${uid}" onchange="toggleOtherInput('${uid}')" class="border border-slate-300 rounded-lg px-3 py-2 text-xs font-semibold outline-none focus:ring-2 focus:ring-blue-500 w-full sm:w-auto">
+              ${statusOptions.map(opt => {
+                const selected = (opt === curStatus) || (opt === 'Other' && isCustomStatus);
+                return `<option value="${esc(opt)}" ${selected ? 'selected' : ''}>${esc(opt)}</option>`;
+              }).join('')}
+            </select>
+
+            <input id="oth_${uid}" value="${isCustomStatus ? esc(curStatus) : ''}" placeholder="Enter custom status..." class="${isCustomStatus ? '' : 'hidden'} border border-blue-300 rounded-lg px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-blue-500 flex-1 min-w-0">
+
+            <button onclick="updateOrderStatus('${esc(o.path)}', '${uid}')" class="sm:ml-auto w-full sm:w-auto px-4 py-2 rounded-lg bg-slate-900 hover:bg-blue-600 text-white text-xs font-bold transition">
+              Update Status
+            </button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    return `
+      <div class="glass border ${hasUrgent ? 'border-rose-300' : 'border-white'} rounded-2xl shadow-sm overflow-hidden">
+        <button onclick="toggleFolder('${esc(folderId)}')" class="w-full px-4 sm:px-5 py-3.5 sm:py-4 flex items-center justify-between gap-2 text-left hover:bg-slate-50/80 transition">
+          <div class="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <span class="text-xl sm:text-2xl shrink-0">${isOpen ? '📂' : '📁'}</span>
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <span class="font-extrabold text-xs sm:text-sm text-slate-900 truncate">${esc(uName)}</span>
+                <span class="text-[11px] sm:text-xs font-mono text-slate-500">(${esc(mob)})</span>
+                ${hasUrgent ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-100 text-rose-700">URGENT INSIDE</span>' : ''}
+              </div>
+              <p class="text-[11px] sm:text-xs text-slate-500 mt-0.5">${userOrders.length} Order(s) in this folder</p>
+            </div>
+          </div>
+          <span class="text-xs font-bold text-blue-600 shrink-0">${isOpen ? '▲' : '▼'} <span class="hidden sm:inline">${isOpen ? 'Collapse' : 'Open Folder'}</span></span>
+        </button>
+        <div class="${isOpen ? 'block' : 'hidden'} p-3 sm:p-5 pt-2 bg-slate-50/60 border-t border-slate-100 space-y-3">
+          ${ordersHtml}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function toggleFolder(folderId) {
+  if (expandedFolders.has(folderId)) expandedFolders.delete(folderId);
+  else expandedFolders.add(folderId);
+  renderOrders();
+}
+
+function toggleOtherInput(uid) {
+  const val = $('sel_' + uid).value;
+  const inp = $('oth_' + uid);
+  if (val === 'Other') {
+    inp.classList.remove('hidden');
+    inp.focus();
+  } else {
+    inp.classList.add('hidden');
+  }
+}
+
+async function updateOrderStatus(dbPath, uid) {
+  const selVal = $('sel_' + uid).value;
+  const finalStatus = selVal === 'Other' ? $('oth_' + uid).value.trim() : selVal;
+  if (!finalStatus) {
+    alert('Please type a status in the text box.');
+    return;
+  }
+
+  const patch = { Status: finalStatus };
+  if (finalStatus.toLowerCase() === 'completed') {
+    const d = new Date();
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const yyyy = d.getFullYear();
+    patch.CompleteDate = `${dd}-${mm}-${yyyy}`;
+  }
+
+  busy(true, 'Updating Order Status...');
+  try {
+    await db.ref(dbPath).update(patch);
+    await refreshAll();
+    alert('Order status updated to: ' + finalStatus);
+  } catch (err) {
+    alert('Error updating order: ' + err.message);
+  } finally {
+    busy(false);
+  }
+}
+
+// 5. JOBS RENDER, MODAL EDIT (EXCEPT RESEARCHER FOR SUPERVISOR), EXPIRY CHECK / UPDATE / DELETE
+function populateJobCategories() {
+  const cats = Object.keys(dbJobs || {});
+  const sel = $('jobCategorySelect');
+  const prev = sel.value;
+  sel.innerHTML = cats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+  if (prev && cats.includes(prev)) sel.value = prev;
+}
+
+function parseDMY(str) {
+  const parts = String(str || '').trim().split('-');
+  if (parts.length !== 3) return null;
+  const d = new Date(Number(parts[2]), Number(parts[1]) - 1, Number(parts[0]), 23, 59, 59);
+  return isNaN(d.getTime()) ? null : d;
+}
+
+function isJobExpired(lastDateStr) {
+  const dt = parseDMY(lastDateStr);
+  if (!dt) return false;
+  return dt.getTime() < Date.now();
+}
+
+function renderJobs() {
+  const cat = $('jobCategorySelect').value;
+  const catJobs = dbJobs[cat] || {};
+  const entries = Object.entries(catJobs);
+
+  if (!entries.length) {
+    $('jobsList').innerHTML = '<div class="col-span-full glass rounded-2xl p-8 text-center text-sm text-slate-500">No jobs found in this category.</div>';
+    return;
+  }
+
+  $('jobsList').innerHTML = entries.map(([jobId, j]) => {
+    const expired = isJobExpired(j.LastDate);
+    return `
+      <div class="glass border ${expired ? 'border-rose-400 bg-rose-50/40' : 'border-white'} rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col justify-between">
+        <div>
+          <div class="flex justify-between items-start gap-2">
+            <div class="min-w-0">
+              <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-slate-200 text-slate-700">${esc(cat)} · ${esc(jobId)}</span>
+              <h3 class="font-bold text-sm sm:text-base text-slate-900 mt-1 break-words">${esc(j.Title || 'Untitled Job')}</h3>
+              <p class="text-xs text-slate-500 font-medium break-words">${esc(j.Department || '—')}</p>
+            </div>
+            ${expired
+              ? '<span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-rose-600 text-white shrink-0">⚠ EXPIRED</span>'
+              : '<span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 shrink-0">ACTIVE</span>'}
+          </div>
+
+          ${expired ? `
+            <div class="mt-3 p-2.5 rounded-xl bg-rose-100 border border-rose-200 text-rose-800 text-xs font-semibold">
+              ⚠️ Alert: اس جاب کی آخری تاریخ (${esc(j.LastDate)}) گزر چکی ہے۔ آپ اسے ڈلیٹ کر سکتے ہیں یا نئی تاریخ اپڈیٹ کر سکتے ہیں۔
+            </div>
+          ` : ''}
+
+          <div class="grid grid-cols-2 gap-2 text-xs mt-3 bg-white/80 p-3 rounded-xl border border-slate-100">
+            <div class="truncate"><span class="text-slate-400 block">Last Date</span><span class="font-bold ${expired ? 'text-rose-600' : 'text-slate-800'}">${esc(j.LastDate || '—')}</span></div>
+            <div class="truncate"><span class="text-slate-400 block">Post Date</span><span class="font-semibold">${esc(j.PostDate || '—')}</span></div>
+            <div class="truncate"><span class="text-slate-400 block">Location</span><span class="font-semibold">${esc(j.Location || '—')}</span></div>
+            <div class="truncate"><span class="text-slate-400 block">Fee (Challan / Proc)</span><span class="font-semibold">${esc(j.ChallanFee || '0')} / ${esc(j.ProcessingFee || '0')}</span></div>
+          </div>
+        </div>
+
+        <div class="mt-4 pt-3 border-t border-slate-200/70 flex flex-wrap items-center gap-2">
+          <input id="jdate_${esc(jobId)}" value="${esc(j.LastDate || '')}" placeholder="DD-MM-YYYY" class="border border-slate-300 rounded-lg px-2.5 py-2 text-xs font-semibold flex-1 sm:flex-initial sm:w-28 outline-none focus:ring-2 focus:ring-blue-500">
+          <button onclick="updateJobDate('${esc(cat)}', '${esc(jobId)}')" class="px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition">
+            Update Date
+          </button>
+          <button onclick="openJobModal('${esc(cat)}', '${esc(jobId)}')" class="px-3 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition">
+            ✎ Edit
+          </button>
+          <button onclick="deleteJob('${esc(cat)}', '${esc(jobId)}')" class="w-full sm:w-auto sm:ml-auto px-3 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition">
+            🗑 Delete
+          </button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function openJobModal(cat, jobId) {
+  const j = (dbJobs[cat] && dbJobs[cat][jobId]) || {};
+  editingJobCtx = { cat, jobId };
+  $('modalJobPath').textContent = `Database Node: Jobs/${cat}/${jobId}`;
+
+  const baseFields = [
+    'Title', 'Department', 'Education', 'Experience', 'Location',
+    'LastDate', 'PostDate', 'ChallanFee', 'ProcessingFee', 'Status',
+    'Platform', 'Alert', 'Researcher', 'Bank'
+  ];
+  const allKeys = Array.from(new Set([...baseFields, ...Object.keys(j)]));
+
+  $('jobEditForm').innerHTML = allKeys.map(field => {
+    const val = j[field] !== undefined && j[field] !== null ? j[field] : '';
+    const isResearcherField = field.toLowerCase() === 'researcher';
+    const lockedForSupervisor = isResearcherField && !isAdmin;
+    const isLongText = String(val).length > 80 || ['Alert', 'Education', 'Experience'].includes(field);
+
+    if (isLongText) {
+      return `
+        <div class="sm:col-span-2">
+          <label class="block text-[11px] font-bold text-slate-600 mb-1">
+            ${esc(field)}
+            ${lockedForSupervisor ? '<span class="text-rose-600 font-semibold"> (Read-Only for Supervisor)</span>' : ''}
+          </label>
+          <textarea
+            name="${esc(field)}"
+            rows="2"
+            ${lockedForSupervisor ? 'disabled' : ''}
+            placeholder="Enter ${esc(field)}..."
+            class="w-full border ${lockedForSupervisor ? 'border-slate-200 bg-slate-100 text-slate-500 cursor-not-allowed' : 'border-slate-200 bg-white'} rounded-xl px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-blue-500"
+          >${esc(val)}</textarea>
+        </div>
+      `;
+    }
+
+    return `
+      <div>
+        <label class="block text-[11px] font-bold text-slate-600 mb-1">
+          ${esc(field)}
+          ${lockedForSupervisor ? '<span class="text-rose-600 font-semibold"> (Read-Only for Supervisor)</span>' : ''}
+        </label>
+        <input
+          name="${esc(field)}"
+          value="${esc(val)}"
+          ${lockedForSupervisor ? 'disabled' : ''}
+          placeholder="Enter ${esc(field)}..."
+          class="w-full border ${lockedForSupervisor ? 'border-slate-200 bg-slate-100 text-slate-500 cursor-not-allowed' : 'border-slate-200 bg-white'} rounded-xl px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-blue-500"
+        >
+      </div>
+    `;
+  }).join('');
+
+  $('jobModal').classList.remove('hidden');
+  $('jobModal').classList.add('flex');
+}
+
+function closeJobModal() {
+  $('jobModal').classList.add('hidden');
+  $('jobModal').classList.remove('flex');
+  editingJobCtx = null;
+}
+
+async function saveJobChanges() {
+  if (!editingJobCtx) return;
+  const { cat, jobId } = editingJobCtx;
+  const form = $('jobEditForm');
+  const fields = form.querySelectorAll('input, textarea');
+  const updates = {};
+
+  fields.forEach(el => {
+    if (el.disabled) return; // Keeps Researcher untouched for Supervisor
+    updates[el.name] = el.value;
+  });
+
+  busy(true, 'Updating Job Record...');
+  try {
+    await db.ref(`Jobs/${cat}/${jobId}`).update(updates);
+    dbJobs[cat][jobId] = { ...dbJobs[cat][jobId], ...updates };
+    renderJobs();
+    closeJobModal();
+    alert('Job updated successfully!');
+  } catch (err) {
+    alert('Error updating job: ' + err.message);
+  } finally {
+    busy(false);
+  }
+}
+
+async function updateJobDate(cat, jobId) {
+  const newDate = $('jdate_' + jobId).value.trim();
+  if (!/^\d{2}-\d{2}-\d{4}$/.test(newDate)) {
+    alert('براہ کرم تاریخ درست فارمیٹ (DD-MM-YYYY) میں درج کریں، مثلاً 30-12-2026');
+    return;
+  }
+  busy(true, 'Updating Job Last Date...');
+  try {
+    await db.ref(`Jobs/${cat}/${jobId}/LastDate`).set(newDate);
+    dbJobs[cat][jobId].LastDate = newDate;
+    renderJobs();
+    alert('Job Last Date updated successfully!');
+  } catch (err) {
+    alert('Error: ' + err.message);
+  } finally {
+    busy(false);
+  }
+}
+
+async function deleteJob(cat, jobId) {
+  if (!confirm(`کیا آپ واقعی "${jobId}" کو ہمیشہ کے لیے ڈلیٹ کرنا چاہتے ہیں؟`)) return;
+  busy(true, 'Deleting Expired Job...');
+  try {
+    await db.ref(`Jobs/${cat}/${jobId}`).remove();
+    delete dbJobs[cat][jobId];
+    renderJobs();
+    alert('Job deleted successfully.');
+  } catch (err) {
+    alert('Error deleting job: ' + err.message);
+  } finally {
+    busy(false);
+  }
+}
+
+// 6. FEEDBACKS RENDER & SEARCH
+function renderFeedbacks() {
+  const q = $('searchFeedback').value.trim().toLowerCase();
+  const list = getFlattenedFeedbacks().filter(f => {
+    if (!q) return true;
+    return JSON.stringify(f).toLowerCase().includes(q);
+  });
+
+  if (!list.length) {
+    $('feedbacksList').innerHTML = '<div class="col-span-full glass rounded-2xl p-8 text-center text-sm text-slate-500">No feedbacks found in the database.</div>';
+    return;
+  }
+
+  $('feedbacksList').innerHTML = list.map(f => {
+    const sender = f.UserName || f.Name || f.Mobile || f.id;
+    const msg = f.Message || f.Feedback || f.Comment || f.Text || JSON.stringify(f);
+    const date = f.Date || f.Timestamp || f.CreatedAt || '';
+    return `
+      <div class="glass border border-white rounded-2xl p-4 sm:p-5 shadow-sm">
+        <div class="flex justify-between items-center gap-2 mb-2">
+          <span class="font-bold text-xs sm:text-sm text-slate-900 truncate">${esc(sender)}</span>
+          <span class="text-[11px] text-slate-400 shrink-0">${esc(date)}</span>
+        </div>
+        <p class="text-xs text-slate-600 leading-relaxed bg-slate-50 p-3 rounded-xl break-words">${esc(msg)}</p>
+      </div>
+    `;
+  }).join('');
+}
+
+// TAB SWITCHING
+function switchTab(id) {
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === id));
+  $(id).classList.add('active');
+  closeSidebar();
+}
+document.querySelectorAll('.tab').forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
+</script>
+</body>
+</html>
