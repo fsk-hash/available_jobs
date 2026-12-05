@@ -535,11 +535,11 @@
 
                 const snapshot = await database.ref('Users/' + mobileInput).once('value');
                 const userData = snapshot.val();
-                const accountType = userData
-                    ? (userData.AccountType || userData.UserType || "").toString().trim().toLowerCase()
+                const accountType = userData && userData.AccountType
+                    ? userData.AccountType.toString().trim().toLowerCase()
                     : "";
 
-                if (userData && (accountType === 'administrator' || accountType === 'admin' || accountType === 'researcher' || accountType === 'worker')) {
+                if (userData && (accountType === 'administrator' || accountType === 'researcher' || accountType === 'supervisor')) {
                     currentUserMobile = mobileInput;
                     document.getElementById('loginOverlay').remove();
                     getLatestJobId();
@@ -1052,3 +1052,4 @@
     </script>
 </body>
 </html>
+```[cite: 1]
